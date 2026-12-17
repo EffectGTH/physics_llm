@@ -364,6 +364,48 @@ def _normalize_scores(result: dict[str, Any]) -> None:
         criterion["score"] = max(0, min(maximum, score))
         total_score += criterion["score"]
 
+    # Защита от ложного нуля: некоторые модели возвращают нулевые баллы
+    # по всем критериям, одновременно отмечая большинство заданий выполненными.
+    # В таком случае используем статусы заданий как консервативную оценку,
+    # а не показываем 0/100 как будто это осознанное решение модели.
+    inventory = result.get("task_inventory") or []
+    valid_statuses = {
+        "выполнено": 1.0,
+        "частично": 0.5,
+        "не выполнено": 0.0,
+        "невозможно проверить": 0.25,
+    }
+    valid_tasks = [
+        task for task in inventory
+        if isinstance(task, dict) and task.get("status") in valid_statuses
+    ]
+    fallback_used = False
+    if applicable and total_score == 0 and valid_tasks:
+        completion = sum(valid_statuses[task["status"]] for task in valid_tasks) / len(valid_tasks)
+        fallback_total = round(100 * completion)
+        if fallback_total > 0:
+            fallback_used = True
+            allocated = [int(fallback_total * maximum / 100) for maximum in weights]
+            remainder = fallback_total - sum(allocated)
+            order = sorted(
+                range(len(weights)),
+                key=lambda i: (fallback_total * weights[i] / 100) - allocated[i],
+                reverse=True,
+            )
+            for i in order[:remainder]:
+                allocated[i] += 1
+            for criterion, maximum, score in zip(applicable, weights, allocated):
+                criterion["max_score"] = maximum
+                criterion["score"] = min(maximum, score)
+            total_score = sum(allocated)
+            rating = result.setdefault("rating", {})
+            rating["explanation"] = (
+                "Модель вернула нулевые баллы по всем критериям, хотя в перечне заданий "
+                "есть выполненные пункты. Чтобы не показывать противоречивые 0/100, "
+                "предварительная оценка рассчитана по статусам заданий; требуется проверка преподавателем."
+            )
+            rating["label"] = "Предварительная оценка по выполнению заданий"
+
     rating = result.get("rating")
     if not isinstance(rating, dict):
         rating = {}
@@ -374,7 +416,7 @@ def _normalize_scores(result: dict[str, Any]) -> None:
     # ограничивает итог даже если модель ошибочно выставила критериям максимум.
     inventory = result.get("task_inventory") or []
     if isinstance(inventory, list) and inventory:
-        weights = {"выполнено": 1.0, "частично": 0.5, "не выполнено": 0.0, "невозможно проверить": 0.5}
+        weights = {"выполнено": 1.0, "частично": 0.5, "не выполнено": 0.0, "невозможно проверить": 0.25}
         valid = [x for x in inventory if isinstance(x, dict) and x.get("status") in weights]
         if valid:
             completion_cap = round(100 * sum(weights[x["status"]] for x in valid) / len(valid))
@@ -391,14 +433,15 @@ def _normalize_scores(result: dict[str, Any]) -> None:
                     criterion["score"] = min(int(criterion.get("max_score", 0)), value)
                 total_score = sum(int(c.get("score", 0)) for c in applicable)
     rating["score"] = max(0, min(100, total_score))
-    if total_score >= 85:
-        rating["label"] = "Высокая корректность"
-    elif total_score >= 70:
-        rating["label"] = "В целом корректно, есть недочёты"
-    elif total_score >= 50:
-        rating["label"] = "Частичная корректность"
-    else:
-        rating["label"] = "Есть существенные ошибки"
+    if not fallback_used:
+        if total_score >= 85:
+            rating["label"] = "Высокая корректность"
+        elif total_score >= 70:
+            rating["label"] = "В целом корректно, есть недочёты"
+        elif total_score >= 50:
+            rating["label"] = "Частичная корректность"
+        else:
+            rating["label"] = "Есть существенные ошибки"
     rating.setdefault("explanation", "Итог рассчитан по баллам применимых критериев.")
     rating.setdefault("limitations", "")
 
