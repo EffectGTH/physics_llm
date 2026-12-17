@@ -1,0 +1,7 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title></title><link rel="stylesheet" href="/static/style.css"></head><body>
+<div class="shell"><header class="header"><div id="header-user"></div></header>
+<main id="app"><section class="auth-wrap"><div class="auth-intro"><div class="eyebrow">ЛАБОРАТОРИИ · ФИЗИКА · АНАЛИЗ</div><h1>Проверка лабораторных работ — понятнее и быстрее.</h1><p>Загружайте отчёты, получайте подробный разбор критериев, замечаний и рекомендаций.</p></div>
+<div class="auth-card"><div class="tabs"><button class="tab active" data-tab="login">Вход</button><button class="tab" data-tab="register">Регистрация студента</button></div>
+<form id="login-form"><label>Логин<input name="username" required autocomplete="username"></label><label>Пароль<input name="password" type="password" required autocomplete="current-password"></label><button class="primary wide">Войти в систему</button></form>
+<form id="register-form" class="hidden"><label>ФИО<input name="full_name" required></label><label>Логин<input name="username" required minlength="3"></label><label>Пароль<input name="password" type="password" required minlength="8"></label><button class="primary wide">Создать аккаунт</button><p class="muted small">После регистрации потребуется код группы преподавателя и его подтверждение.</p></form><div id="auth-message" class="message"></div></div></section></main>
+</div><script src="/static/app.js"></script></body></html>

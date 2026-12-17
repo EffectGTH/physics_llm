@@ -1,0 +1,1 @@
+Поместите сюда DOCX, PDF или TXT и укажите имя файла в SUBMISSION_FILE в main.py.

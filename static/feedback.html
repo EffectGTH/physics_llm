@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Отзыв о приложении</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <main class="container narrow">
+    <header class="topbar">
+      <h1>Отзыв о приложении</h1>
+      <a class="small-link" href="/">Вернуться к проверке</a>
+    </header>
+    <section class="panel">
+      <form id="feedback-form">
+        <label for="feedback-text">Ваш отзыв или предложение</label>
+        <textarea id="feedback-text" rows="8" maxlength="5000" required placeholder="Что работает хорошо? Что стоит изменить?"></textarea>
+        <div class="actions">
+          <button type="submit">Отправить отзыв</button>
+          <span id="feedback-status" role="status" aria-live="polite"></span>
+        </div>
+      </form>
+    </section>
+  </main>
+  <script src="/static/feedback.js"></script>
+</body>
+</html>
