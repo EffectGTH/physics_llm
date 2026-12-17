@@ -1,91 +1,456 @@
-const $=s=>document.querySelector(s), app=$('#app');
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-async function api(url,opts={}){const r=await fetch(url,{...opts,headers:{...(opts.body instanceof FormData?{}:{'Content-Type':'application/json'}),...(opts.headers||{})}});let d={};try{d=await r.json()}catch{}if(!r.ok)throw Error(d.detail||'Ошибка запроса');return d}
-function jsonBody(obj){return {method:'POST',body:JSON.stringify(obj)}}
-function showAuth(){
- const isRegister=location.pathname==='/register';
- document.body.classList.add('auth-page');
- document.body.classList.toggle('auth-register',isRegister);
- const registered=new URLSearchParams(location.search).get('registered')==='1';
- app.innerHTML=`<main class="auth-layout">
-   <section class="auth-panel" aria-label="${isRegister?'Создание аккаунта':'Вход'}">
-     ${isRegister?`
-       <form id="register-form" class="auth-form">
-         <label>Имя и фамилия<input name="full_name" required autocomplete="name" placeholder="Иван Иванов"></label>
-         <label>Логин<input name="username" required minlength="3" maxlength="40" autocomplete="username" placeholder="Логин"></label>
-         <label>Пароль<input name="password" type="password" required minlength="8" autocomplete="new-password" placeholder="Не менее 8 символов"></label>
-         <button class="primary auth-submit" type="submit">Создать аккаунт</button>
-       </form>
-       <p class="auth-switch">Уже есть аккаунт? <a href="/login">Войти</a></p>
-     `:`
-       <form id="login-form" class="auth-form">
-         <label>Логин<input name="username" required autocomplete="username" placeholder="Логин"></label>
-         <label>Пароль<input name="password" type="password" required autocomplete="current-password" placeholder="Пароль"></label>
-         <button class="primary auth-submit" type="submit">Войти</button>
-       </form>
-       <p class="auth-switch">Нет аккаунта? <a href="/register">Создать аккаунт</a></p>
-     `}
-     <div id="auth-message" class="auth-message" aria-live="polite">${registered?'Аккаунт создан. Теперь войдите.':''}</div>
-   </section>
- </main>`;
- wireAuth(isRegister);
+const $ = (selector, root = document) => root.querySelector(selector);
+const app = $('#app');
+
+const esc = (value) => String(value ?? '').replace(/[&<>"']/g, (char) => ({
+  '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+}[char]));
+
+async function api(url, options = {}) {
+  const headers = { ...(options.headers || {}) };
+  if (!(options.body instanceof FormData) && options.body !== undefined) {
+    headers['Content-Type'] = 'application/json';
+  }
+  const response = await fetch(url, { ...options, headers, credentials: 'same-origin' });
+  let data = {};
+  try { data = await response.json(); } catch { /* empty response */ }
+  if (!response.ok) throw new Error(data.detail || 'Не удалось выполнить запрос.');
+  return data;
 }
-function wireAuth(isRegister){
- if(isRegister){
-   $('#register-form').onsubmit=async e=>{
-     e.preventDefault();
-     const button=e.target.querySelector('button');
-     button.disabled=true;
-     try{
-       const d=await api('/api/register',jsonBody(Object.fromEntries(new FormData(e.target))));
-       window.location.href='/login?registered=1';
-     }catch(x){$('#auth-message').textContent=x.message;button.disabled=false;}
-   };
- }else{
-   $('#login-form').onsubmit=async e=>{
-     e.preventDefault();
-     const button=e.target.querySelector('button');
-     button.disabled=true;
-     try{await api('/api/login',jsonBody(Object.fromEntries(new FormData(e.target))));await loadApp();}
-     catch(x){$('#auth-message').textContent=x.message;button.disabled=false;}
-   };
- }
+
+const jsonBody = (data) => ({ method: 'POST', body: JSON.stringify(data) });
+
+function showAuth(isRegister = location.pathname === '/register', message = '') {
+  app.innerHTML = `
+    <section class="auth-screen">
+      <form class="auth-form" id="auth-form">
+        ${isRegister ? `
+          <label>Имя и фамилия
+            <input name="full_name" autocomplete="name" required maxlength="100">
+          </label>
+        ` : ''}
+        <label>Логин
+          <input name="username" autocomplete="username" required minlength="3" maxlength="40">
+        </label>
+        <label>Пароль
+          <input name="password" type="password" autocomplete="${isRegister ? 'new-password' : 'current-password'}" required ${isRegister ? 'minlength="8"' : ''}>
+        </label>
+        <button class="submit-button" type="submit">${isRegister ? 'Создать аккаунт' : 'Войти'}</button>
+        <p class="auth-switch">${isRegister
+          ? 'Уже есть аккаунт? <a href="/login">Войти</a>'
+          : 'Нет аккаунта? <a href="/register">Создать аккаунт</a>'}</p>
+        <p class="form-message" id="auth-message" role="status">${esc(message)}</p>
+      </form>
+    </section>`;
+
+  $('#auth-form').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = $('button[type="submit"]', form);
+    const messageNode = $('#auth-message');
+    button.disabled = true;
+    messageNode.textContent = '';
+    try {
+      const payload = Object.fromEntries(new FormData(form));
+      if (isRegister) {
+        const result = await api('/api/register', jsonBody(payload));
+        showAuth(false, result.message || 'Аккаунт создан. Теперь войдите.');
+        history.replaceState(null, '', '/login?registered=1');
+      } else {
+        await api('/api/login', jsonBody(payload));
+        await loadApp();
+      }
+    } catch (error) {
+      messageNode.textContent = error.message;
+      button.disabled = false;
+    }
+  });
 }
-function shell(user,content){$('#header-user').innerHTML=`<span class="user-chip">${esc(user.full_name)} · ${user.role==='teacher'?'Преподаватель':'Студент'}</span><button class="ghost" id="logout">Выйти</button>`;$('#logout').onclick=async()=>{await api('/api/logout',{method:'POST'});showAuth()};app.innerHTML=content}
-async function loadApp(){let d;try{d=await api('/api/me')}catch{showAuth();return}const u=d.user; if(u.role==='teacher')return teacherHome(u);studentHome(u)}
-function nav(title,sub){return `<div class="page-head"><div><div class="eyebrow">ЛИЧНЫЙ КАБИНЕТ</div><h1>${title}</h1><p class="muted">${sub}</p></div><a class="button-link" href="/feedback">Оставить отзыв ↗</a></div>`}
-async function studentHome(u){
- const approved=u.approved;let groups=await api('/api/groups'),hist=await api('/api/submissions');
- shell(u,`${nav('Мои лабораторные','Загружайте отчёты и отслеживайте результаты проверок.')}${!approved?`<div class="notice"><b>Аккаунт ожидает подтверждения</b><p>Введите код группы, который выдал преподаватель. После отправки заявки преподаватель должен её одобрить.</p><form id="join-form" class="inline-form"><input name="code" placeholder="Код группы" required><button class="primary">Отправить заявку</button></form><div id="join-msg" class="message"></div></div>`:''}<div class="grid-main"><section class="card"><h2>Новая проверка</h2><p class="muted">Отчёт обязателен. Методичку можно приложить дополнительно.</p><form id="analysis-form"><label>Команда преподавателя *<select name="group_id" required><option value="">Выберите команду</option>${groups.groups.filter(g=>g.status==='approved').map(g=>`<option value="${g.id}">${esc(g.name)} — ${esc(g.teacher_name||'Преподаватель')}</option>`).join('')}</select></label><label>Отчёт лабораторной работы *<input name="report_file" type="file" accept=".docx,.pdf,.txt" required><span class="file-selection"><small class="muted" data-file-name="report_file">Файл не выбран</small><button class="text-btn" type="button" data-clear-file="report_file" hidden>Убрать файл</button></span></label><label>Методичка (необязательно)<input name="guide_file" type="file" accept=".docx,.pdf,.txt"><span class="file-selection"><small class="muted" data-file-name="guide_file">Файл не выбран</small><button class="text-btn" type="button" data-clear-file="guide_file" hidden>Убрать файл</button></span></label><label>Дополнительный вопрос<textarea name="question" rows="3" placeholder="Например, отдельно проверьте расчёт погрешности"></textarea></label><label>Изображения к дополнительному вопросу (необязательно)<input name="question_files" type="file" accept="image/png,image/jpeg,image/webp" multiple><span class="file-selection"><small class="muted" data-file-name="question_files">Файлы не выбраны</small><button class="text-btn" type="button" data-clear-file="question_files" hidden>Убрать изображения</button></span><small class="muted">До 5 изображений, PNG, JPG или WEBP; до 10 МБ каждое.</small></label><button class="primary wide" ${!approved?'disabled':''}>Запустить проверку</button><div id="analysis-status" class="message"></div></form></section><section class="card"><h2>Мои группы</h2>${groups.groups.length?groups.groups.map(g=>`<div class="list-row"><b>${esc(g.name)}</b><span class="pill ${g.status==='approved'?'good':'wait'}">${g.status==='approved'?'Подтверждена':g.status==='rejected'?'Отклонена':'Ожидает'}</span></div>`).join(''):'<p class="muted">Вы ещё не отправили заявку в группу.</p>'}</section></div><section class="card"><div class="section-title"><h2>История проверок</h2><span class="muted">${hist.submissions.length} записей</span></div><div id="history">${historyRows(hist.submissions)}</div></section><div id="result-view"></div>`);
- wireFilePickers('#analysis-form');
- if($('#join-form'))$('#join-form').onsubmit=async e=>{e.preventDefault();try{const d=await api('/api/groups/join',jsonBody({code:new FormData(e.target).get('code')}));$('#join-msg').textContent=d.message;loadApp()}catch(x){$('#join-msg').textContent=x.message}};
- $('#analysis-form').onsubmit=async e=>{e.preventDefault();const fd=new FormData(e.target);const b=e.target.querySelector('button');b.disabled=true;$('#analysis-status').textContent='Модель анализирует работу. Это может занять несколько минут…';try{const d=await api('/api/analyze',{method:'POST',body:fd});$('#analysis-status').textContent=`Проверка №${d.id} завершена`;renderResult(d.result,d.id,'#result-view');}catch(x){$('#analysis-status').textContent=x.message}finally{b.disabled=!u.approved}};
- wireHistory();
+
+function setWorkspace(user, sidebarContent, mainContent) {
+  app.innerHTML = `
+    <div class="workspace">
+      <aside class="sidebar">
+        <button class="new-chat" id="new-check" type="button">＋ Новый чат</button>
+        <nav class="history-list" id="history-list">${sidebarContent}</nav>
+        <div class="sidebar-user">
+          <span>${esc(user.full_name)}</span>
+          <button class="plain-button" id="logout" type="button">Выйти</button>
+        </div>
+      </aside>
+      <section class="main-area">
+        <header class="topline"><span>Home</span><span>${user.role === 'teacher' ? 'Преподаватель' : 'Студент'}</span></header>
+        <main class="main-content" id="main-content">${mainContent}</main>
+      </section>
+    </div>`;
+
+  $('#logout').addEventListener('click', async () => {
+    try { await api('/api/logout', { method: 'POST' }); } finally { showAuth(false); }
+  });
 }
-function wireFilePickers(formSelector){
- const form=$(formSelector);
- if(!form)return;
- ['report_file','guide_file','question_files'].forEach(name=>{
-   const input=form.querySelector(`input[name="${name}"]`);
-   const status=form.querySelector(`[data-file-name="${name}"]`);
-   const clear=form.querySelector(`[data-clear-file="${name}"]`);
-   if(!input||!status||!clear)return;
-   const update=()=>{
-     const files=Array.from(input.files||[]);
-     status.textContent=files.length?files.map(f=>f.name).join(', '):(name==='question_files'?'Файлы не выбраны':'Файл не выбран');
-     clear.hidden=!files.length;
-   };
-   input.addEventListener('change',update);
-   clear.addEventListener('click',()=>{input.value='';update();input.focus();});
-   update();
- });
+
+async function loadApp() {
+  try {
+    const data = await api('/api/me');
+    if (data.user.role === 'teacher') await teacherHome(data.user);
+    else await studentHome(data.user);
+  } catch {
+    showAuth(false);
+  }
 }
-function historyRows(rows){if(!rows.length)return '<p class="muted">История пока пуста.</p>';return rows.map(r=>`<div class="history-row"><div><b>${esc(r.report_filename)}</b><small>${new Date(r.created_at).toLocaleString('ru-RU')}${r.group_name?` · ${esc(r.group_name)}`:''}</small></div><span class="pill ${r.status==='completed'?'good':'wait'}">${r.status==='completed'?'Готово':r.status==='error'?'Ошибка':'В обработке'}</span>${r.status==='completed'?`<button class="text-btn" data-result="${r.id}">Открыть результат →</button>`:''}</div>`).join('')}
-function wireHistory(){document.querySelectorAll('[data-result]').forEach(b=>b.onclick=async()=>{try{const d=await api('/api/results/'+b.dataset.result);renderResult(d.result,d.id,'#result-view')}catch(e){alert(e.message)}})}
-function renderResult(r,id,target){const overview=r.document_overview||{},tasks=r.task_inventory||[],criteria=r.generated_criteria||[],findings=r.findings||[],rating=r.rating||{};const score=Math.max(0,Math.min(100,Number(rating.score)||0));const statusType=t=>t==='ошибка'?'bad':t==='возможная ошибка'?'warn':t==='замечание'?'info':'neutral';const statusLabel=t=>t==='ошибка'?'Ошибка':t==='возможная ошибка'?'Возможная ошибка':t==='замечание'?'Замечание':t==='невозможно проверить'?'Не проверено':t;
- $(target).innerHTML=`<section class="result-block"><div class="section-title"><div><div class="eyebrow">ПРОВЕРКА №${id}</div><h2>${esc(overview.subject||'Результат анализа')}</h2></div><span class="pill good">Анализ завершён</span></div><div class="score-panel"><div class="score-top"><div><small>КОРРЕКТНОСТЬ РАБОТЫ</small><div class="score-value">${score}<span>/100</span></div><b>${esc(rating.label||'Ориентировочная оценка')}</b></div><div class="score-circle" style="--score:${score}%"><span>${score}%</span></div></div><div class="score-track"><i style="width:${score}%"></i></div><p>${esc(rating.explanation||'Оценка сформирована по результатам анализа доступных материалов.')}</p>${rating.limitations?`<small class="muted">Ограничения оценки: ${esc(rating.limitations)}</small>`:''}</div><div class="overview-grid"><div><small>ЦЕЛЬ</small><p>${esc(overview.goal||'Не указана')}</p></div><div><small>МЕТОД</small><p>${esc(overview.method||'Не указан')}</p></div></div><p class="muted">${esc(overview.summary||'')}</p><h3>Проверка заданий</h3>${tasks.length?tasks.map((t,i)=>`<article class="criterion"><div class="criterion-num">${i+1}</div><div><b>${esc(t.task||'Задание')}</b><p>${esc(t.evidence||'')}</p><span class="pill ${t.status==='выполнено'?'good':t.status==='не выполнено'?'bad':'wait'}">${esc(t.status||'Статус не указан')}</span><p>${esc(t.explanation||'')}</p></div></article>`).join(''):'<p class="muted">Перечень заданий не сформирован.</p>'}<h3>Критерии проверки</h3>${criteria.length?criteria.map((c,i)=>`<article class="criterion"><div class="criterion-num">${i+1}</div><div><b>${esc(c.criterion)}</b><p>${esc(c.reason)}</p><span class="pill ${c.applicable?'good':'wait'}">${c.applicable?'Применим':'Не применим'}</span>${c.max_score?`<div class="criterion-score"><span>Баллы по критерию</span><b>${Number(c.score)||0} / ${Number(c.max_score)||0}</b></div>`:''}</div></article>`).join(''):'<p class="muted">Критерии не сформированы.</p>'}<h3>Замечания и ошибки <span class="count">${findings.length}</span></h3>${findings.length?findings.map(f=>`<article class="finding ${statusType(f.type)}"><div class="finding-head"><b>${esc(f.location||'Фрагмент отчёта')}</b><span class="pill ${statusType(f.type)}">${statusLabel(f.type)}</span></div><p><b>Данные:</b> ${esc(f.evidence)}</p><p>${esc(f.explanation)}</p>${f.recommendation?`<div class="recommendation"><b>Рекомендация:</b> ${esc(f.recommendation)}</div>`:''}</article>`).join(''):'<div class="empty-good">Явных замечаний не выявлено по доступным данным.</div>'}<div class="two-col"><div><h3>Что выполнено хорошо</h3>${(r.positive_observations||[]).length?`<ul>${r.positive_observations.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'<p class="muted">Нет отдельных наблюдений.</p>'}</div><div><h3>Ограничения анализа</h3>${(r.limitations||[]).length?`<ul>${r.limitations.map(x=>`<li>${esc(x)}</li>`).join('')}</ul>`:'<p class="muted">Не указаны.</p>'}</div></div><div class="conclusion"><small>ОБЩИЙ ВЫВОД · УВЕРЕННОСТЬ: ${esc(r.confidence||'не указана')}</small><p>${esc(r.overall_conclusion||'')}</p></div></section>`}
-async function teacherHome(u){const [g,s,h]=await Promise.all([api('/api/groups'),api('/api/teacher/students'),api('/api/submissions')]);shell(u,`${nav('Панель преподавателя','Управляйте группами, подтверждайте студентов и просматривайте проверки.') }<div class="grid-main"><section class="card"><h2>Создать группу</h2><form id="create-group"><label>Название группы<input name="name" required placeholder="Например, Физика · 10А"></label><button class="primary">Создать группу</button><div id="group-msg" class="message"></div></form><h3>Мои группы</h3>${g.groups.map(x=>`<div class="list-row"><b>${esc(x.name)}</b><span class="code">${esc(x.join_code)}</span></div>`).join('')||'<p class="muted">Групп пока нет.</p>'}</section><section class="card"><h2>Заявки и студенты</h2><div id="students-list">${s.students.map(x=>`<div class="student-row"><div><b>${esc(x.full_name)}</b><small>${esc(x.username)} · ${esc(x.group_name)}</small></div>${x.membership_status==='pending'?`<div class="student-actions"><button class="mini primary" data-approve="${x.id}" data-value="true">Принять</button><button class="mini ghost" data-approve="${x.id}" data-value="false">Отклонить</button></div>`:`<span class="pill good">Подтверждён</span>`}</div>`).join('')||'<p class="muted">Пока нет заявок и студентов.</p>'}</div></section></div><section class="card"><div class="section-title"><h2>Проверки студентов</h2><span class="muted">${h.submissions.length} записей</span></div><div id="history">${historyRows(h.submissions)}</div><div id="result-view"></div></section>`);
- $('#create-group').onsubmit=async e=>{e.preventDefault();try{const d=await api('/api/groups',jsonBody({name:new FormData(e.target).get('name')}));$('#group-msg').textContent=`Группа создана. Код для студентов: ${d.join_code}`;loadApp()}catch(x){$('#group-msg').textContent=x.message}};
- document.querySelectorAll('[data-approve]').forEach(b=>b.onclick=async()=>{try{await api('/api/teacher/students/'+b.dataset.approve+'/approve',jsonBody({approve:b.dataset.value==='true'}));loadApp()}catch(e){alert(e.message)}});wireHistory()
+
+function historyRows(rows) {
+  if (!rows.length) return '<p class="empty-history">Пока нет проверок</p>';
+  return rows.map((row) => {
+    const status = row.status === 'completed' ? 'Готово' : row.status === 'error' ? 'Ошибка' : 'В обработке';
+    const date = row.created_at ? new Date(row.created_at).toLocaleDateString('ru-RU') : '';
+    return `
+      <button class="history-item" type="button" data-result="${Number(row.id)}">
+        <span class="history-name">${esc(row.report_filename || `Проверка №${row.id}`)}</span>
+        <span class="history-date">${esc(date)}${row.group_name ? ` · ${esc(row.group_name)}` : ''}</span>
+        <span class="history-status">${status}</span>
+      </button>`;
+  }).join('');
 }
-(async()=>{try{await api('/api/me');await loadApp()}catch{showAuth()}})();
+
+function wireHistory() {
+  document.querySelectorAll('[data-result]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      const main = $('#main-content');
+      main.innerHTML = '<p class="plain-status">Загружаю результат…</p>';
+      try {
+        const data = await api(`/api/results/${button.dataset.result}`);
+        renderResult(data.result, data.id, main);
+        document.querySelectorAll('.history-item').forEach((item) => item.classList.toggle('active', item === button));
+      } catch (error) {
+        main.innerHTML = `<p class="form-message">${esc(error.message)}</p>`;
+      }
+    });
+  });
+}
+
+function wireFileInput(input, meta, clearButton, emptyText) {
+  const update = () => {
+    const files = Array.from(input.files || []);
+    meta.textContent = files.length ? files.map((file) => file.name).join(', ') : emptyText;
+    clearButton.hidden = files.length === 0;
+  };
+  input.addEventListener('change', update);
+  clearButton.addEventListener('click', () => {
+    input.value = '';
+    update();
+  });
+  update();
+}
+
+function groupStatusLabel(status) {
+  if (status === 'approved') return 'подтверждена';
+  if (status === 'pending') return 'ожидает подтверждения';
+  if (status === 'rejected') return 'заявка отклонена';
+  return 'статус неизвестен';
+}
+
+function studentForm(user, groups, notice = '') {
+  const approvedGroups = groups.filter((group) => group.status === 'approved');
+  const hasAccess = Boolean(user.approved && approvedGroups.length);
+
+  // Всегда показываем явный выбор адресата, даже если доступна только одна группа.
+  // group_id отправляется в FormData и сохраняется backend вместе с проверкой.
+  const groupControl = approvedGroups.length
+    ? `<label class="group-field" for="submission-group">Кому отправить работу
+        <select id="submission-group" name="group_id" required>
+          ${approvedGroups.map((group) => `
+            <option value="${Number(group.id)}">${esc(group.teacher_name || 'Преподаватель')} — ${esc(group.name)}</option>
+          `).join('')}
+        </select>
+      </label>`
+    : `<p class="form-message">Нет подтверждённых групп. Подключитесь к группе преподавателя и дождитесь подтверждения.</p>`;
+
+  const groupList = groups.length
+    ? `<div class="group-statuses">${groups.map((group) => `
+        <div class="group-status">
+          ${esc(group.teacher_name || 'Преподаватель')} — ${esc(group.name)}
+          <span>${esc(groupStatusLabel(group.status))}</span>
+        </div>`).join('')}
+      </div>`
+    : '<p class="group-empty">Вы пока не подключены ни к одной группе.</p>';
+
+  return `
+    <section class="submission-screen">
+      <section class="group-access" aria-label="Группы преподавателей">
+        <details class="group-management" ${notice ? 'open' : ''}>
+          <summary>Мои группы и подключение к преподавателю</summary>
+          ${groupList}
+          <form id="join-form" class="join-form">
+            <input name="code" placeholder="Код группы преподавателя" required aria-label="Код группы преподавателя">
+            <button class="plain-button" type="submit">Подключиться</button>
+          </form>
+          <div id="join-message" class="form-message" role="status">${esc(notice)}</div>
+        </details>
+      </section>
+
+      ${!user.approved ? '<p class="form-message access-pending">Отправка работы станет доступна после подтверждения преподавателем.</p>' : ''}
+
+      <form id="analysis-form" class="submission-form">
+        ${groupControl}
+        <label class="file-prompt" for="report-file">
+          <span class="plus">＋</span><span>Прикрепите отчёт сюда</span>
+        </label>
+        <input class="visually-hidden" id="report-file" name="report_file" type="file" accept=".docx,.pdf,.txt" required>
+        <div class="file-meta" id="report-meta">Файл не выбран</div>
+
+        <label class="file-prompt" for="guide-file">
+          <span class="plus">＋</span><span>Прикрепите методичку сюда (необязательно)</span>
+        </label>
+        <input class="visually-hidden" id="guide-file" name="guide_file" type="file" accept=".docx,.pdf,.txt">
+        <div class="file-meta" id="guide-meta">Файл не выбран</div>
+
+        <textarea class="question-input" id="question" name="question" rows="2" placeholder="Напишите сюда вопрос (необязательно)"></textarea>
+
+        <div class="form-bottom">
+          <span class="form-message" id="analysis-status" role="status"></span>
+          <button class="submit-button" type="submit" ${hasAccess ? '' : 'disabled'}>Отправить на проверку</button>
+        </div>
+      </form>
+    </section>`;
+}
+
+async function studentHome(user, notice = '') {
+  const [groupsData, historyData] = await Promise.all([api('/api/groups'), api('/api/submissions')]);
+  const groups = groupsData.groups || [];
+  setWorkspace(user, historyRows(historyData.submissions || []), studentForm(user, groups, notice));
+  wireHistory();
+
+  const newButton = $('#new-check');
+  newButton.addEventListener('click', () => {
+    document.querySelectorAll('.history-item').forEach((item) => item.classList.remove('active'));
+    $('#main-content').innerHTML = studentForm(user, groups);
+    wireSubmissionForm(user);
+    wireJoinForm(user);
+  });
+  wireSubmissionForm(user);
+
+  wireJoinForm(user);
+}
+
+function wireJoinForm(user) {
+  const joinForm = $('#join-form');
+  if (!joinForm) return;
+  joinForm.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const button = $('button', joinForm);
+    button.disabled = true;
+    try {
+      const result = await api('/api/groups/join', jsonBody({ code: new FormData(joinForm).get('code') }));
+      await studentHome(user, result.message || 'Заявка отправлена преподавателю.');
+    } catch (error) {
+      $('#join-message').textContent = error.message;
+      button.disabled = false;
+    }
+  });
+}
+
+function wireSubmissionForm(user) {
+  const form = $('#analysis-form');
+  if (!form) return;
+  const report = $('#report-file');
+  const guide = $('#guide-file');
+  wireFileInput(report, $('#report-meta'), createClearButton(report, $('#report-meta'), 'Файл не выбран'), 'Файл не выбран');
+  wireFileInput(guide, $('#guide-meta'), createClearButton(guide, $('#guide-meta'), 'Файл не выбран'), 'Файл не выбран');
+
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const button = $('button[type="submit"]', form);
+    const status = $('#analysis-status');
+    button.disabled = true;
+    status.textContent = 'Идёт проверка. Это может занять несколько минут…';
+    try {
+      const result = await api('/api/analyze', { method: 'POST', body: new FormData(form) });
+      status.textContent = '';
+      const main = $('#main-content');
+      renderResult(result.result, result.id, main);
+      const history = await api('/api/submissions');
+      const list = $('#history-list');
+      list.innerHTML = historyRows(history.submissions || []);
+      wireHistory();
+    } catch (error) {
+      status.textContent = error.message;
+      button.disabled = !user.approved;
+    }
+  });
+}
+
+function createClearButton(input, meta, emptyText) {
+  const holder = document.createElement('div');
+  holder.className = 'file-clear-line';
+  meta.parentNode.insertBefore(holder, meta.nextSibling);
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'plain-button clear-file';
+  button.textContent = 'Убрать';
+  button.hidden = true;
+  holder.append(button);
+  button.addEventListener('click', () => {
+    input.value = '';
+    meta.textContent = emptyText;
+    button.hidden = true;
+  });
+  // wireFileInput expects a clear button; the label is not nested inside the input.
+  return button;
+}
+
+function statusClass(status) {
+  if (status === 'выполнено') return 'status-good';
+  if (status === 'не выполнено' || status === 'ошибка') return 'status-bad';
+  if (status === 'частично' || status === 'возможная ошибка' || status === 'замечание') return 'status-warn';
+  return 'status-muted';
+}
+
+function renderResult(result, id, container) {
+  const data = result || {};
+  const overview = data.document_overview || {};
+  const rating = data.rating || {};
+  const tasks = Array.isArray(data.task_inventory) ? data.task_inventory : [];
+  const criteria = Array.isArray(data.generated_criteria) ? data.generated_criteria : [];
+  const findings = Array.isArray(data.findings) ? data.findings : [];
+  const positives = Array.isArray(data.positive_observations) ? data.positive_observations : [];
+  const limitations = Array.isArray(data.limitations) ? data.limitations : [];
+  const score = rating.score === undefined || rating.score === null ? '—' : Number(rating.score);
+
+  const criteriaHtml = criteria.length ? criteria.map((criterion, index) => {
+    const max = Number(criterion.max_score || 0);
+    const points = Number(criterion.score || 0);
+    const ratio = max > 0 ? points / max : -1;
+    const dot = !criterion.applicable ? 'dot-muted' : ratio >= 0.8 ? 'dot-good' : ratio >= 0.5 ? 'dot-warn' : 'dot-bad';
+    return `<article class="result-row">
+      <span class="result-dot ${dot}" aria-hidden="true"></span>
+      <div class="result-row-body">
+        <div class="result-row-title"><b>${esc(criterion.criterion || `Критерий ${index + 1}`)}</b>
+          <span>${criterion.applicable ? `${points} / ${max}` : 'Не применяется'}</span></div>
+        <p>${esc(criterion.reason || '')}</p>
+      </div>
+    </article>`;
+  }).join('') : '<p class="empty-note">Критерии не сформированы.</p>';
+
+  const tasksHtml = tasks.length ? tasks.map((task, index) => `
+    <details class="detail-row">
+      <summary><span>${esc(task.task || `Задание ${index + 1}`)}</span><span class="${statusClass(task.status)}">${esc(task.status || 'Статус не указан')}</span></summary>
+      <p><b>Данные из работы:</b> ${esc(task.evidence || 'Не указаны')}</p>
+      <p>${esc(task.explanation || '')}</p>
+    </details>`).join('') : '<p class="empty-note">Задания не выделены.</p>';
+
+  const findingsHtml = findings.length ? findings.map((finding) => `
+    <article class="finding-row">
+      <div class="finding-heading"><b>${esc(finding.location || 'Замечание')}</b><span class="${statusClass(finding.type)}">${esc(finding.type || 'Замечание')}</span></div>
+      ${finding.evidence ? `<p><b>В работе:</b> ${esc(finding.evidence)}</p>` : ''}
+      ${finding.explanation ? `<p>${esc(finding.explanation)}</p>` : ''}
+      ${finding.recommendation ? `<p><b>Рекомендация:</b> ${esc(finding.recommendation)}</p>` : ''}
+    </article>`).join('') : '<p class="empty-note">Явные замечания не сформированы.</p>';
+
+  container.innerHTML = `
+    <section class="result-screen">
+      <div class="result-heading">
+        <button class="back-button" id="back-to-new" type="button">${$('#new-check')?.textContent.includes('Группы') ? '← К группам' : '← Новый чат'}</button>
+        <span>Проверка №${Number(id)}</span>
+      </div>
+      <h1>${esc(overview.subject || 'Результат проверки')}</h1>
+      <p class="score-line">Оценка: <b>${esc(score)}${score === '—' ? '' : ' / 100'}</b>${rating.label ? ` · ${esc(rating.label)}` : ''}</p>
+      ${rating.explanation ? `<p class="result-explanation">${esc(rating.explanation)}</p>` : ''}
+      ${rating.limitations ? `<p class="result-caveat">Ограничения оценки: ${esc(rating.limitations)}</p>` : ''}
+
+      <h2>Критерии проверки</h2>
+      <div class="criteria-list">${criteriaHtml}</div>
+
+      ${overview.goal || overview.method || overview.summary ? `
+        <h2>О документе</h2>
+        ${overview.goal ? `<p><b>Цель:</b> ${esc(overview.goal)}</p>` : ''}
+        ${overview.method ? `<p><b>Метод:</b> ${esc(overview.method)}</p>` : ''}
+        ${overview.summary ? `<p>${esc(overview.summary)}</p>` : ''}` : ''}
+
+      <h2>Замечания</h2>
+      <div>${findingsHtml}</div>
+
+      ${tasks.length ? `<h2>Выполнение заданий</h2><div class="tasks-list">${tasksHtml}</div>` : ''}
+      ${positives.length ? `<h2>Что выполнено хорошо</h2><ul class="simple-list">${positives.map((item) => `<li>${esc(item)}</li>`).join('')}</ul>` : ''}
+      ${limitations.length ? `<h2>Что не удалось проверить</h2><ul class="simple-list">${limitations.map((item) => `<li>${esc(item)}</li>`).join('')}</ul>` : ''}
+      ${data.overall_conclusion ? `<h2>Вывод</h2><p>${esc(data.overall_conclusion)}</p>` : ''}
+      ${data.confidence ? `<p class="confidence">Уверенность анализа: ${esc(data.confidence)}</p>` : ''}
+    </section>`;
+
+  $('#back-to-new', container).addEventListener('click', () => $('#new-check')?.click());
+}
+
+async function teacherHome(user) {
+  const [groupsData, studentsData, historyData] = await Promise.all([
+    api('/api/groups'), api('/api/teacher/students'), api('/api/submissions')
+  ]);
+  const groups = groupsData.groups || [];
+  const students = studentsData.students || [];
+  const content = `
+    <section class="teacher-screen">
+      <h1>Группы</h1>
+      <form id="create-group" class="create-group-form">
+        <input name="name" required maxlength="100" placeholder="Название группы" aria-label="Название группы">
+        <button class="plain-button" type="submit">Создать</button>
+      </form>
+      <div class="form-message" id="group-message" role="status"></div>
+      <div class="teacher-groups">${groups.length ? groups.map((group) => `
+        <div class="teacher-group"><b>${esc(group.name)}</b><span>Код: <code>${esc(group.join_code)}</code></span><span>${Number(group.student_count || 0)} студентов</span></div>
+      `).join('') : '<p class="empty-note">Групп пока нет.</p>'}</div>
+
+      <h2>Заявки и студенты</h2>
+      <div class="student-list">${students.length ? students.map((student) => `
+        <div class="student-line">
+          <div><b>${esc(student.full_name)}</b><small>${esc(student.username)} · ${esc(student.group_name)}</small></div>
+          ${student.membership_status === 'pending' ? `
+            <div class="student-actions">
+              <button type="button" class="plain-button" data-approve="${Number(student.id)}" data-value="true">Принять</button>
+              <button type="button" class="plain-button" data-approve="${Number(student.id)}" data-value="false">Отклонить</button>
+            </div>` : `<span>${student.membership_status === 'approved' ? 'Подтверждён' : 'Отклонён'}</span>`}
+        </div>`).join('') : '<p class="empty-note">Заявок пока нет.</p>'}</div>
+      <h2>Проверки студентов</h2>
+      <div class="teacher-history">${historyRows(historyData.submissions || [])}</div>
+    </section>`;
+  setWorkspace(user, historyRows(historyData.submissions || []), content);
+  wireHistory();
+  $('#new-check').textContent = 'Группы';
+  $('#new-check').addEventListener('click', () => loadApp());
+
+  $('#create-group').addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const button = $('button[type="submit"]', form);
+    button.disabled = true;
+    try {
+      const data = await api('/api/groups', jsonBody({ name: new FormData(form).get('name') }));
+      $('#group-message').textContent = `Группа создана. Код: ${data.join_code}`;
+      await teacherHome(user);
+      $('#group-message').textContent = `Группа создана. Код: ${data.join_code}`;
+    } catch (error) {
+      $('#group-message').textContent = error.message;
+      button.disabled = false;
+    }
+  });
+
+  document.querySelectorAll('[data-approve]').forEach((button) => {
+    button.addEventListener('click', async () => {
+      button.disabled = true;
+      try {
+        await api(`/api/teacher/students/${button.dataset.approve}/approve`, jsonBody({ approve: button.dataset.value === 'true' }));
+        await teacherHome(user);
+      } catch (error) {
+        alert(error.message);
+        button.disabled = false;
+      }
+    });
+  });
+}
+
+(async () => {
+  const registered = new URLSearchParams(location.search).get('registered') === '1';
+  try {
+    await api('/api/me');
+    await loadApp();
+  } catch {
+    showAuth(false, registered ? 'Аккаунт создан. Теперь войдите.' : '');
+  }
+})();
